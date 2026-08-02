@@ -1,0 +1,22 @@
+birth_year = 2017
+english_region = "UK"
+accept_both = false
+extend_minutes = 15
+extend_cap_minutes = 30
+weekend_pool_minutes = 120
+
+# PIN is set by the installer; these are placeholders overwritten on install.
+pin_salt = "CHANGE_ME"
+pin_hash = ""
+
+[[window]]
+name = "morning"
+start = "06:00"
+end = "12:00"
+base_minutes = 60
+
+[[window]]
+name = "evening"
+start = "17:00"
+end = "20:30"
+base_minutes = 30
