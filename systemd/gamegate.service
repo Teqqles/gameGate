@@ -1,0 +1,13 @@
+[Unit]
+Description=GameGate parental gate daemon
+After=multi-user.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -c "from gamegate.daemon import run; run('/etc/gamegate/config.toml','/var/lib/gamegate/state.json','/run/gamegate.sock')"
+Restart=always
+RestartSec=1
+User=root
+
+[Install]
+WantedBy=multi-user.target

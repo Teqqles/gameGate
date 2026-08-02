@@ -1,0 +1,16 @@
+{
+  "policies": {
+    "WebsiteFilter": {
+      "Block": ["<all_urls>"],
+      "Exceptions": [
+        "*://*.bbc.co.uk/bitesize/*",
+        "*://*.khanacademy.org/*",
+        "*://*.wikipedia.org/*",
+        "*://*.oxfordowl.co.uk/*"
+      ]
+    },
+    "BlockAboutConfig": true,
+    "DisableDeveloperTools": true,
+    "Preferences": { "browser.startup.homepage": "https://www.bbc.co.uk/bitesize" }
+  }
+}
