@@ -39,6 +39,14 @@ def run(config_path, state_path, socket_path):  # pragma: no cover - integration
         os.unlink(socket_path)
     srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     srv.bind(socket_path)
+    # Grant the shared "gamegate" group access so the kid's UI can connect
+    # without giving world access to the control socket.
+    try:
+        import grp
+        gid = grp.getgrnam("gamegate").gr_gid
+        os.chown(socket_path, 0, gid)
+    except (KeyError, OSError):
+        pass  # group absent (e.g. dev host) — fall back to owner-only
     os.chmod(socket_path, 0o660)
     srv.listen(4)
     srv.settimeout(1.0)

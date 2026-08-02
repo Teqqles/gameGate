@@ -44,6 +44,9 @@ chmod 600 /etc/gamegate/config.toml
 # --- state dir ---
 install -d -m 0700 /var/lib/gamegate
 
+# --- shared group for daemon<->UI socket access ---
+groupadd -f gamegate
+
 # --- kid account (unprivileged) ---
 if ! id "$KID_USER" &>/dev/null; then
   useradd -m -s /bin/bash "$KID_USER"
@@ -51,6 +54,8 @@ if ! id "$KID_USER" &>/dev/null; then
 fi
 # ensure NOT in wheel/sudo
 gpasswd -d "$KID_USER" wheel 2>/dev/null || true
+# grant the kid access to the control socket via the shared group
+gpasswd -a "$KID_USER" gamegate
 
 # --- systemd service ---
 cp "$HERE/systemd/gamegate.service" /etc/systemd/system/gamegate.service
