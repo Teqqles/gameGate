@@ -45,3 +45,21 @@ def test_extend_cap_doubles_for_teen():
     led, ok4 = handle_extend(cfg, led, "teen")   # +15 -> 60 = cap(30)*2
     led, ok5 = handle_extend(cfg, led, "teen")   # over
     assert ok1 and ok2 and ok3 and ok4 and not ok5
+
+def test_expired_window_does_not_reopen():
+    """Expired window with matching key stays locked; no fresh budget granted."""
+    cfg = _cfg(2017)  # age 9, 60-min window
+    # First open: fresh window
+    led1, mode1, _ = decide_open(MON_AM, cfg, None)
+    assert mode1 == "play"
+    assert led1.remaining_seconds == 3600
+    assert led1.window_key == "2026-08-03:morning"
+    # Simulate expiry: same window_key, zero remaining
+    from dataclasses import replace
+    expired = replace(led1, remaining_seconds=0)
+    assert is_expired(expired)
+    # Attempt to reopen the same window -> should stay locked, no fresh budget
+    led2, mode2, msg2 = decide_open(MON_AM, cfg, expired)
+    assert mode2 == "locked"
+    assert led2.remaining_seconds == 0  # NOT 3600
+    assert "budget used" in msg2.lower()

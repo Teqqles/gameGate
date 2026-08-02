@@ -28,9 +28,10 @@ if [[ ! -f /etc/gamegate/config.toml ]]; then
   read -rp "English region [UK/US] (default UK): " REG; REG="${REG:-UK}"
   read -rsp "Set parent PIN: " PIN; echo
   SALT="$(head -c16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
-  HASH="$(python3 - "$PIN" "$SALT" <<'PY'
+  HASH="$(echo "$PIN" | python3 - "$SALT" <<'PY'
 import sys, hashlib
-pin, salt = sys.argv[1], sys.argv[2]
+pin = sys.stdin.read().strip()
+salt = sys.argv[1]
 print(hashlib.pbkdf2_hmac("sha256", pin.encode(), salt.encode(), 100_000).hex())
 PY
 )"

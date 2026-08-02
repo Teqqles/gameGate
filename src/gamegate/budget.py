@@ -15,6 +15,9 @@ def open_window(window_key: str, minutes: int, wall: float, mono: float) -> Budg
 
 
 def tick(ledger: BudgetLedger, wall: float, mono: float) -> BudgetLedger:
+    # Note: last_mono is per-boot; after reboot, last_mono from the previous boot
+    # may be larger than the new boot's monotonic reference, yielding negative elapsed.
+    # The guard clamps to 0, safely preventing time refunds on the first post-reboot tick.
     elapsed = mono - ledger.last_mono
     if elapsed < 0:
         elapsed = 0  # monotonic should never go back; guard anyway

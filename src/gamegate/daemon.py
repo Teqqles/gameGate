@@ -1,3 +1,4 @@
+import datetime
 import json
 import os
 import socket
@@ -20,8 +21,14 @@ def decide_open(now, cfg, ledger):
         return ledger, "locked", "outside allowed hours"
     name, base = win
     window_key = f"{now.date().isoformat()}:{name}"
-    if ledger and ledger.window_key == window_key and not is_expired(ledger):
-        return ledger, "play", "resumed"
+    if ledger and ledger.window_key == window_key:
+        # Same window as already opened — either resume or stay locked if expired
+        if not is_expired(ledger):
+            return ledger, "play", "resumed"
+        else:
+            # Window already consumed today; do not grant fresh budget
+            return ledger, "locked", "budget used for this window"
+    # Fresh window (new day or different window) — grant full budget
     minutes = scaled_minutes(base, band)
     fresh = open_window(window_key, minutes, wall=time.time(), mono=time.monotonic())
     return fresh, "play", "window opened"
@@ -35,6 +42,9 @@ def handle_extend(cfg, ledger, band):
 def run(config_path, state_path, socket_path):  # pragma: no cover - integration
     cfg = load_config(config_path)
     ledger, mode = load_state(state_path)
+    # Re-gate homework mode on reboot — parent must re-enter PIN
+    if mode == "homework":
+        mode = "locked"
     if os.path.exists(socket_path):
         os.unlink(socket_path)
     srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -66,8 +76,7 @@ def run(config_path, state_path, socket_path):  # pragma: no cover - integration
             if not data:
                 continue
             req = ipc.decode(data.splitlines()[0])
-            age = compute_age(cfg.birth_year,
-                              time.localtime() and __import__("datetime").date.today())
+            age = compute_age(cfg.birth_year, datetime.date.today())
             band = age_band(age)
             if req["type"] == "status":
                 conn.sendall(ipc.encode(ipc.resp_status(
@@ -77,12 +86,12 @@ def run(config_path, state_path, socket_path):  # pragma: no cover - integration
                      (2 if band == "teen" else 1)),
                     band=band)))
             elif req["type"] == "quiz_pass":
-                now = __import__("datetime").datetime.now()
                 if req.get("kind") == "extend" and ledger:
                     ledger, ok = handle_extend(cfg, ledger, band)
                     mode = "play" if ok else mode
                     conn.sendall(ipc.encode(ipc.resp_result(ok, "extended" if ok else "cap reached")))
                 else:
+                    now = datetime.datetime.now()
                     ledger, mode, msg = decide_open(now, cfg, ledger)
                     conn.sendall(ipc.encode(ipc.resp_result(mode == "play", msg)))
             elif req["type"] == "pin":
