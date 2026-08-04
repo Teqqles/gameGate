@@ -84,3 +84,7 @@ python -m pytest -q
 ```
 
 The suite covers the pure logic: budgeting, scheduling, age and skill tiers, quiz generation and grading, the network ruleset, process selection, and the admin handlers. The GTK UI and the daemon's socket loop are integration surfaces and sit outside the unit tests. The process-freeze code degrades to a no-op off Linux, so the suite runs on a non-Linux development host with the Unix-signal assertions skipped.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
