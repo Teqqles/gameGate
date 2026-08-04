@@ -1,5 +1,5 @@
 import random
-from gamegate.quiz.maths import gen_maths, Question
+from gamegate.quiz.maths import gen_maths
 
 def test_maths_is_deterministic_with_seed():
     q1 = gen_maths(3, random.Random(42))

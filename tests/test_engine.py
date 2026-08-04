@@ -1,5 +1,5 @@
 import random
-from gamegate.quiz.engine import QuizSession, next_question, grade
+from gamegate.quiz.engine import QuizSession
 
 
 def test_correct_answer_advances_passed_count():
@@ -24,3 +24,25 @@ def test_five_correct_completes():
     while not s.is_complete():
         s.answer(s.current().answer)
     assert s.passed == 5 and s.is_complete()
+
+
+def test_passed_cannot_exceed_needed_after_completion():
+    """Answering past completion must not inflate the count (bug: outside-hours
+    grant refused, child kept answering to 10/5)."""
+    s = QuizSession(tier=1, region="UK", accept_both=False, rng=random.Random(9), needed=5)
+    while not s.is_complete():
+        s.answer(s.current().answer)
+    assert s.passed == 5
+    # Extra answers after completion are ignored, count stays capped.
+    for _ in range(5):
+        s.answer("anything")
+    assert s.passed == 5
+
+
+def test_no_duplicate_prompts_within_a_session():
+    seen = []
+    s = QuizSession(tier=3, region="UK", accept_both=False, rng=random.Random(1), needed=5)
+    while not s.is_complete():
+        seen.append(s.current().prompt)
+        s.answer(s.current().answer)
+    assert len(seen) == len(set(seen))   # every question distinct

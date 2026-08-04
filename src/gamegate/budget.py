@@ -21,8 +21,19 @@ def tick(ledger: BudgetLedger, wall: float, mono: float) -> BudgetLedger:
     elapsed = mono - ledger.last_mono
     if elapsed < 0:
         elapsed = 0  # monotonic should never go back; guard anyway
-    remaining = max(0, ledger.remaining_seconds - int(elapsed))
-    return replace(ledger, remaining_seconds=remaining, last_wall=wall, last_mono=mono)
+    # Only whole seconds are consumed; advance last_mono by exactly that many so
+    # the sub-second remainder carries to the next tick. Advancing to `mono`
+    # here would discard the fraction every tick, and since the daemon wakes
+    # several times per second (HUD polls + accept timeout) that lost fraction
+    # compounds into a large undercount (the kid gets far more time than budgeted).
+    whole = int(elapsed)
+    remaining = max(0, ledger.remaining_seconds - whole)
+    return replace(
+        ledger,
+        remaining_seconds=remaining,
+        last_wall=wall,
+        last_mono=ledger.last_mono + whole,
+    )
 
 
 def extend(ledger: BudgetLedger, add_seconds: int, cap_seconds: int):
@@ -34,6 +45,18 @@ def extend(ledger: BudgetLedger, add_seconds: int, cap_seconds: int):
         )
         return new, True
     return ledger, False
+
+
+def adjust(ledger: BudgetLedger, delta_seconds: int, wall: float, mono: float) -> BudgetLedger:
+    """Admin add/subtract of remaining time, clamped at zero.
+
+    Unlike extend(), this ignores the extend cap and does NOT touch
+    extend_seconds_used — it is an out-of-band administrative change, not a
+    child-earned extension. last_mono is refreshed so the next tick() measures
+    elapsed from now and doesn't retroactively burn the adjustment.
+    """
+    remaining = max(0, ledger.remaining_seconds + delta_seconds)
+    return replace(ledger, remaining_seconds=remaining, last_wall=wall, last_mono=mono)
 
 
 def is_expired(ledger: BudgetLedger) -> bool:

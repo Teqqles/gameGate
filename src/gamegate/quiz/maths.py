@@ -7,6 +7,9 @@ class Question:
     prompt: str
     answer: str
     topic: str
+    # Extra answers accepted only when accept_both is on (e.g. the other
+    # region's spelling of the same word). Empty for most questions.
+    alt: tuple = ()
 
 
 def gen_maths(tier: int, rng: random.Random) -> Question:

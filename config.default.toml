@@ -1,6 +1,7 @@
 birth_year = 2017
 english_region = "UK"
 accept_both = false
+kid_user = "kid"
 extend_minutes = 15
 extend_cap_minutes = 30
 weekend_pool_minutes = 120
