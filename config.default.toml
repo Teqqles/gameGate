@@ -1,23 +1,20 @@
-birth_year = 2017
-english_region = "UK"
-accept_both = false
+# The account the limit applies to. Set by the installer.
 kid_user = "kid"
-extend_minutes = 15
-extend_cap_minutes = 30
-weekend_pool_minutes = 120
 
-# PIN is set by the installer; these are placeholders overwritten on install.
-pin_salt = "CHANGE_ME"
-pin_hash = ""
+# Game time per day, in minutes. Weekend means Saturday and Sunday.
+weekday_minutes = 120
+weekend_minutes = 180
 
-[[window]]
-name = "morning"
-start = "06:00"
-end = "12:00"
-base_minutes = 60
+# The allowance refills at this hour, not midnight, so staying up late does not
+# unlock another day's worth.
+day_start_hour = 4
 
-[[window]]
-name = "evening"
-start = "17:00"
-end = "20:30"
-base_minutes = 30
+# Minutes left at which to warn.
+warn_minutes = [15, 5, 1]
+
+# Steam games are detected automatically. List anything else here, by program
+# file name or Flatpak app ID.
+games = ["mcpelauncher-client", "org.vinegarhq.Sober"]
+
+# Count YouTube playing in a browser, and block it when time is up.
+count_youtube = true

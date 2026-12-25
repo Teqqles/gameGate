@@ -1,0 +1,22 @@
+[Unit]
+Description=GameGate status page (read-only, home network only)
+After=network.target
+
+[Service]
+Environment=PYTHONPATH=/opt/gamegate
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -m gamegate.web
+Restart=always
+RestartSec=5
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+# Only answer the home network, whatever the router or firewall does.
+IPAddressDeny=any
+IPAddressAllow=localhost 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+
+[Install]
+WantedBy=multi-user.target

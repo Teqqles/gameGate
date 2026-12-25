@@ -1,13 +1,15 @@
 [Unit]
-Description=GameGate parental gate daemon
-After=multi-user.target
+Description=GameGate daily game time limit
 
 [Service]
-Type=simple
-ExecStart=/usr/bin/python3 -c "from gamegate.daemon import run; run('/etc/gamegate/config.toml','/var/lib/gamegate/state.json','/run/gamegate.sock')"
+Environment=PYTHONPATH=/opt/gamegate
+ExecStart=/usr/bin/python3 -m gamegate.daemon
 Restart=always
-RestartSec=1
-User=root
+RestartSec=2
+StateDirectory=gamegate
+StateDirectoryMode=0700
+# Holds the status file for the web page
+RuntimeDirectory=gamegate
 
 [Install]
 WantedBy=multi-user.target
