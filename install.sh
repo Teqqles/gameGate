@@ -32,6 +32,8 @@ if command -v nft >/dev/null; then
 fi
 rm -f /etc/polkit-1/rules.d/49-gamegate-flatpak.rules /run/gamegate.sock
 rm -f /usr/lib/python3*/site-packages/gamegate.pth
+rm -f /etc/chromium/policies/managed/gamegate-youtube.json \
+      /etc/opt/chrome/policies/managed/gamegate-youtube.json
 POLICY=/usr/lib/firefox/distribution/policies.json
 if [[ -f "$POLICY" ]] && grep -q oxfordowl "$POLICY"; then
   rm -f "$POLICY"                                 # blocked all but a few sites
@@ -57,8 +59,28 @@ install -d -m 0755 /etc/gamegate
 if ! grep -q '^weekday_minutes' "$CONF" 2>/dev/null; then
   if [[ -f "$CONF" ]]; then mv "$CONF" "$CONF.old"; fi
   sed "s/^kid_user = .*/kid_user = \"$KID_USER\"/" "$HERE/config.default.toml" > "$CONF"
+  NEW_CONF=1
 fi
+# Computer hours: carry over the old version's, unless this file has its own.
+if [[ -f "$CONF.old" ]] && { [[ -n "${NEW_CONF:-}" ]] || ! grep -q '^week[a-z]*_hours' "$CONF"; } \
+    && HOURS="$(PYTHONPATH=/opt/gamegate /usr/bin/python3 -m gamegate.hours "$CONF.old")"; then
+  sed -i '/^week[a-z]*_hours/d' "$CONF"
+  printf '\n# Hours kept from the old version.\n%s\n' "$HOURS" >> "$CONF"
+fi
+if ! grep -q '^week[a-z]*_hours' "$CONF"; then
+  printf '\n' >> "$CONF"
+  grep '^week[a-z]*_hours' "$HERE/config.default.toml" >> "$CONF"
+fi
+echo "Computer hours, set in $CONF:"
+grep '^week[a-z]*_hours' "$CONF"
 chmod 644 "$CONF"
+
+# --- parent PIN for the status page: keep the current or old one ---
+if [[ -f "$CONF.old" ]]; then chmod 600 "$CONF.old"; fi    # contains the old PIN, scrambled
+if [[ ! -f /etc/gamegate/pin ]] \
+    && PYTHONPATH=/opt/gamegate /usr/bin/python3 -m gamegate.pin "$CONF.old"; then
+  echo "Kept the parent PIN from the old version. To change it: sudo gamegate-admin set-pin"
+fi
 
 # The limit means nothing if the child is an administrator.
 gpasswd -d "$KID_USER" wheel >/dev/null 2>&1 || true
@@ -66,6 +88,7 @@ gpasswd -d "$KID_USER" wheel >/dev/null 2>&1 || true
 # --- service ---
 install -m 0644 "$HERE/systemd/gamegate.service" /etc/systemd/system/gamegate.service
 install -m 0644 "$HERE/systemd/gamegate-web.service" /etc/systemd/system/gamegate-web.service
+groupadd -f --system gamegate-page
 systemctl daemon-reload
 systemctl enable gamegate.service gamegate-web.service
 systemctl restart gamegate.service gamegate-web.service
@@ -99,6 +122,11 @@ systemctl is-active --quiet gamegate.service || {
   fail "the service did not start"
 }
 gamegate-admin status
+if [[ ! -f /etc/gamegate/pin ]]; then
+  echo "Choose a parent PIN for making changes on the status page."
+  { [[ -t 0 ]] && gamegate-admin set-pin; } \
+    || echo "WARNING: no PIN set, so the page is view-only. Run: sudo gamegate-admin set-pin" >&2
+fi
 systemctl is-active --quiet gamegate-web.service || echo "WARNING: the status page did not start" >&2
 ADDR="$(ip -4 route get 192.0.2.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')"
 echo "Status page, for any device on your home network: http://${ADDR:-<this PC>}:$PORT"

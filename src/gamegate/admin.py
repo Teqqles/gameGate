@@ -1,9 +1,11 @@
 """Parent's command line. Needs sudo: only root can open the daemon's socket."""
+import getpass
 import re
 import socket
 import sys
 
 from gamegate import ipc
+from gamegate.pin import MIN_LENGTH, save_pin
 
 ADMIN_SOCKET = "/run/gamegate-admin.sock"
 USAGE = """usage: sudo gamegate-admin <command>
@@ -12,13 +14,14 @@ USAGE = """usage: sudo gamegate-admin <command>
   revoke 15     remove 15 minutes, today only
   reset         give today's full allowance back
   ban 3h        suspend: log out and block logins for 3 hours (or 2d for 2 days)
-  unban         end a suspension now"""
+  unban         end a suspension now
+  set-pin       set the PIN for making changes on the status page"""
 MAX_BAN_MINUTES = 365 * 24 * 60
 
 
 def parse(argv):
     """Return (action, minutes), or None if the command is not valid."""
-    if len(argv) == 1 and argv[0] in ("status", "reset", "unban"):
+    if len(argv) == 1 and argv[0] in ("status", "reset", "unban", "set-pin"):
         return argv[0], 0
     if len(argv) == 2 and argv[0] in ("grant", "revoke") and argv[1].isdecimal():
         return argv[0], int(argv[1])
@@ -38,11 +41,41 @@ def send(action, minutes, path=ADMIN_SOCKET):
         return ipc.decode(s.recv(4096))
 
 
+def choose_pin(ask=getpass.getpass):
+    """Ask for a new PIN twice. Returns (pin, None) or (None, what was wrong)."""
+    pin = ask("New parent PIN (6 or more digits is best): ").strip()
+    if len(pin) < MIN_LENGTH:
+        return None, f"too short: use at least {MIN_LENGTH} characters"
+    if ask("Same PIN again: ").strip() != pin:
+        return None, "the two PINs did not match"
+    return pin, None
+
+
+def set_pin():
+    pin, problem = choose_pin()
+    if problem:
+        print(f"PIN not changed: {problem}", file=sys.stderr)
+        return 1
+    try:
+        save_pin(pin)
+    except PermissionError:
+        print("permission denied: use sudo", file=sys.stderr)
+        return 1
+    print("PIN set")
+    try:
+        send("clear-pin-lock", 0)
+    except (OSError, ValueError):
+        pass  # the service is not running, so there is no lock to clear
+    return 0
+
+
 def main():
     command = parse(sys.argv[1:])
     if command is None:
         print(USAGE, file=sys.stderr)
         return 2
+    if command[0] == "set-pin":
+        return set_pin()
     try:
         resp = send(*command)
     except PermissionError:

@@ -30,7 +30,7 @@ def test_ban_length_and_end():
     assert gate.ban_left(FRI) == 3 * 3600
     assert gate.ban_left(after(hours=2)) == 3600
     assert gate.ban_left(after(hours=3)) == 0
-    assert "until Friday 07 August at 20:00" in gate.admin("status", 0, FRI)[1]
+    assert "can log in again Friday 07 August at 20:00" in gate.admin("status", 0, FRI)[1]
 
 
 def test_warned_then_logged_out_then_forced():
@@ -82,9 +82,9 @@ def test_long_times(seconds, text):
 def test_page_shows_suspension_instead_of_allowance():
     gate = Gate(Config(kid_user="sam"), {"2026-08-07": DayUsage(60)})
     gate.admin("ban", 2 * 24 * 60, FRI)
-    text = render({**gate.status(after(hours=1)), "updated": 0}, 0)
+    text = render({**gate.status(after(hours=1)), "updated": 0, "pin_set": True}, 0)
     assert "Sam is suspended" in text and "1d 23h" in text
-    assert "Ends Sunday 09 August at 17:00" in text
+    assert "Sunday 09 August at 17:00" in text
     assert "used of" not in text
 
 

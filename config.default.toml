@@ -5,6 +5,11 @@ kid_user = "kid"
 weekday_minutes = 120
 weekend_minutes = 180
 
+# Hours in which the computer can be used. Outside them the child is logged out
+# and cannot log in. "00:00-24:00" allows all day; [] allows no use that day.
+weekday_hours = ["06:00-12:00", "17:00-20:30"]
+weekend_hours = ["06:00-12:00", "17:00-20:30"]
+
 # The allowance refills at this hour, not midnight, so staying up late does not
 # unlock another day's worth.
 day_start_hour = 4
@@ -16,5 +21,6 @@ warn_minutes = [15, 5, 1]
 # file name or Flatpak app ID.
 games = ["mcpelauncher-client", "org.vinegarhq.Sober"]
 
-# Count YouTube playing in a browser, and block it when time is up.
-count_youtube = true
+# Websites that count while playing in a browser, and are blocked when time is
+# up. Remove any that should be allowed. No others are supported.
+sites = ["YouTube", "TikTok", "Instagram"]

@@ -1,5 +1,5 @@
 [Unit]
-Description=GameGate status page (read-only, home network only)
+Description=GameGate status page (home network only)
 After=network.target
 
 [Service]
@@ -9,6 +9,8 @@ ExecStart=/usr/bin/python3 -m gamegate.web
 Restart=always
 RestartSec=5
 DynamicUser=yes
+# Lets it pass requests to the main service, which checks the PIN
+SupplementaryGroups=gamegate-page
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

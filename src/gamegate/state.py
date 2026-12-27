@@ -8,12 +8,13 @@ from gamegate.budget import DayUsage
 log = logging.getLogger("gamegate")
 
 
-def save_state(path, days, banned_until=0):
+def save_state(path, snapshot):
+    """Save what Gate.snapshot() returns."""
+    data = {**snapshot, "days": {k: asdict(v) for k, v in snapshot["days"].items()}}
     tmp = path + ".tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump({"days": {k: asdict(v) for k, v in days.items()},
-                   "banned_until": banned_until}, f)
+        json.dump(data, f)
         f.flush()
         # Pulling the plug must not lose today's usage.
         os.fsync(f.fileno())
@@ -34,14 +35,18 @@ def write_status(path, status):
 
 
 def load_state(path):
-    """Return (days, banned_until)."""
+    """Return the saved values as arguments for Gate. Missing ones use its defaults."""
     try:
         with open(path, encoding="utf-8") as f:
             raw = json.load(f)
-        days = {k: DayUsage(**v) for k, v in raw.get("days", {}).items()}
-        return days, float(raw.get("banned_until", 0))
+        saved = {"days": {k: DayUsage(**v) for k, v in raw.get("days", {}).items()}}
+        for key, kind in (("banned_until", float), ("pin_failures", int),
+                          ("pin_locked_until", float), ("open_until", int)):
+            if key in raw:
+                saved[key] = kind(raw[key])
+        return saved
     except FileNotFoundError:
-        return {}, 0
+        return {}
     except (OSError, ValueError, TypeError, AttributeError) as e:
         log.error("state file %s unreadable, starting afresh: %s", path, e)
-        return {}, 0
+        return {}
