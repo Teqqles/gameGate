@@ -1,34 +1,52 @@
 import json
+import logging
 import os
 from dataclasses import asdict
-from gamegate.budget import BudgetLedger
+
+from gamegate.budget import DayUsage
+
+log = logging.getLogger("gamegate")
 
 
-def save_state(path: str, ledger, mode: str, skill: dict = None) -> None:
-    payload = {
-        "mode": mode,
-        "ledger": asdict(ledger) if ledger else None,
-        # Adaptive difficulty: {"maths": {...}, "english": {...}}. Root-owned
-        # (this file is 0600) so the child cannot lower their own difficulty.
-        "skill": skill or {},
-    }
+def save_state(path, snapshot):
+    """Save what Gate.snapshot() returns."""
+    data = {**snapshot, "days": {k: asdict(v) for k, v in snapshot["days"].items()}}
     tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(payload, f)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+        f.flush()
+        # Pulling the plug must not lose today's usage.
+        os.fsync(f.fileno())
     os.replace(tmp, path)
+
+
+def write_status(path, status):
+    """Publish the current status for the web page. Lives in memory, not on disk."""
+    tmp = path + ".tmp"
     try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass  # non-POSIX dev host
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(status, f)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except OSError as e:
+        # The page is a convenience; failing to update it must not stop the limit.
+        log.warning("could not write %s: %s", path, e)
 
 
-def load_state(path: str):
-    """Return (ledger, mode, skill_dict). skill_dict is {} when absent so old
-    state files (pre-adaptive-difficulty) load without migration."""
-    if not os.path.exists(path):
-        return None, "locked", {}
-    with open(path, "r", encoding="utf-8") as f:
-        payload = json.load(f)
-    led = payload.get("ledger")
-    ledger = BudgetLedger(**led) if led else None
-    return ledger, payload.get("mode", "locked"), payload.get("skill", {})
+def load_state(path):
+    """Return the saved values as arguments for Gate. Missing ones use its defaults."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+        saved = {"days": {k: DayUsage(**v) for k, v in raw.get("days", {}).items()}}
+        for key, kind in (("banned_until", float), ("pin_failures", int),
+                          ("pin_locked_until", float), ("open_until", int)):
+            if key in raw:
+                saved[key] = kind(raw[key])
+        return saved
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, TypeError, AttributeError) as e:
+        log.error("state file %s unreadable, starting afresh: %s", path, e)
+        return {}

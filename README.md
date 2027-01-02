@@ -1,89 +1,139 @@
 # GameGate
 
-A parental gate for a child's Linux gaming PC. It grants a daily play budget inside set hours, gates that time behind a maths and English quiz, and blocks games and the wider internet once the time runs out.
+A daily limit on games, YouTube, TikTok and Instagram for a child's Linux PC. By default: 2 hours on weekdays, 3 hours on Saturday and Sunday. The computer itself can only be used during set hours.
 
-Tested on CachyOS (Arch-based) running KDE Plasma 6 (Wayland).
-
-## Why it exists
-
-Screen-time apps for phones and consoles do not map onto a real Linux desktop, and the built-in Linux parental controls stop at time-of-day account locking. Neither handles the case this gate was built for: let a child play for a fixed budget each day, make them earn it by answering age-appropriate questions, and hold the limit even when they know their way around the machine.
-
-The design assumes a motivated child who will try to get around it. That assumption drives three decisions:
-
-- **The daemon runs as root and owns every limit.** Play budget, skill level, and lock state live in root-owned files the child cannot read or edit. The lock UI the child sees holds no authority; it asks the daemon and shows the answer.
-- **Enforcement sits at the kernel, not in the browser.** A per-browser policy leaks the moment the child installs a second browser or an AppImage. GameGate gates network egress with nftables keyed to the child's user ID, so the restriction holds whatever program tries to reach the network.
-- **The lock outlasts a fullscreen game.** Asking the compositor to minimise a game that holds an exclusive-fullscreen surface does not work while the game drives the display. GameGate stops the game's processes with SIGSTOP instead, which yields the screen so the lock shows on top, then resumes them with SIGCONT on unlock so no progress is lost.
+Written for CachyOS (Arch) with KDE Plasma 6.
 
 ## What it does
 
-- **Timed play windows.** You define the hours (for example 06:00 to 12:00 and 17:00 to 20:30) and a base budget per window. Unused time carries into the next window up to twice the base, so a short morning does not vanish. Outside the windows, games stay locked.
-- **Earn-your-time quiz.** Each session opens behind a five-question quiz. Questions cover maths and English (spelling, grammar, vocabulary) and are generated from rule and word pools, so repeats are rare. English clues use UK spellings and metric units by default; a US region setting switches both.
-- **Adaptive difficulty.** The daemon tracks answers per subject and shifts question difficulty around the child's age baseline. Steady high accuracy raises the level a step at a time; a run of misses eases it back. The offset is capped and moves in slow increments so difficulty tracks skill rather than a single lucky or unlucky quiz.
-- **Homework mode.** A parent PIN switches the machine into a mode that blocks games but allows DNS and web browsing for schoolwork. A reboot drops back to locked, so the PIN must be re-entered.
-- **Remote admin over a root-only socket.** `gamegate-admin` grants or revokes minutes, forces a lock, pauses the countdown while the child keeps playing, resumes it, resets the budget, resets skill level per subject, and sets the parent PIN. The command works only through `sudo`, because the admin socket is `root:root 0600` and the kernel is the authorization check.
-- **KDE kiosk lockdown.** The installer applies immutable Plasma restrictions to the child's account: no KRunner, no session switching, no widget editing, and no Alt+Tab away from the lock screen.
+- **Counts games and those three sites only.** Homework, other browsing and an idle desktop do not use up time.
+- **Gives fair warning.** The child is told how much time is left when they start playing, then warned at 15, 5 and 1 minutes.
+- **Stops games when time is up.** Games are asked to close, and forced to after 10 seconds. They are closed again if reopened. Unsaved progress may be lost.
+- **Blocks YouTube, TikTok and Instagram when time is up.** If one of them is playing at that moment, the browser is closed. It can be reopened for other websites.
+- **Keeps to set computer hours.** Outside them the child is logged out and cannot log in. By default the computer is open 06:00 to 12:00 and 17:00 to 20:30.
+- **Can suspend the account.** A parent can block the child from logging in at all for some hours or days.
+- **Leaves everything else alone.** During computer hours, the desktop, other websites and Shut Down keep working.
 
-## How the pieces fit
+The allowance refills at 4am, so staying up past midnight does not unlock another day. Unused time does not carry over.
 
-- **Daemon** (`gamegate.daemon`, systemd system service, root). Tracks the budget on a monotonic clock, decides the mode, applies the nftables gate, freezes and thaws game processes, and answers both the child's control socket and the root admin socket.
-- **Lock UI** (`gamegate.ui`, systemd `--user` service, child account). A GTK fullscreen screen that shows the quiz, the countdown, a running/paused indicator, and the reason the clock is stopped. It holds no state of its own.
-- **Admin CLI** (`gamegate.admin`). The parent's control surface, reached through `sudo gamegate-admin`.
+## Install or upgrade
 
-The daemon logs to the journal (`journalctl -u gamegate`): mode changes, gate applied or failed, and every process freeze and thaw.
-
-## Install
-
-Run the installer as root on the target machine:
+Log the child out, then from an administrator account:
 
 ```bash
-sudo ./install.sh
+sudo KID_USER=<their account> ./install.sh
 ```
 
-It installs the package and its dependencies (Python, PyGObject, GTK3, nftables, Firefox), creates an unprivileged `kid` account, writes the config, enables the daemon and the child's lock UI, and applies the kiosk and network lockdown. It prompts for the child's birth year, English region, and the parent PIN.
+The installer removes the child's account from the `wheel` group, because an administrator could simply turn the limit off.
 
-Set the play-window hours yourself in `/etc/gamegate/config.toml`; the defaults are placeholders.
+Upgrading from the old quiz version removes its quiz, lock screen, kiosk settings, network block and Firefox site filter. It keeps the old play window hours as computer hours. The old settings are kept as `/etc/gamegate/config.toml.old`.
 
-**Keep a way back in.** The child's session is kiosk-locked. Before you hand over the machine, confirm from your own admin account that `Ctrl+Alt+F3` reaches a login TTY, or enable SSH for remote rescue. The installer does not touch TTY switching, so that route stays open.
-
-## Configuration
-
-`/etc/gamegate/config.toml` (root-only) holds the PIN salt and hash plus:
-
-| Key | Meaning |
-| --- | --- |
-| `birth_year` | Sets the age band and the quiz difficulty baseline. |
-| `english_region` | `UK` or `US`; picks spelling and units in English questions. |
-| `accept_both` | Accept both regional spellings when marking. |
-| `kid_user` | The unprivileged account the gate applies to. |
-| `extend_minutes` / `extend_cap_minutes` | Size and daily ceiling of quiz-earned extensions. |
-| `weekend_pool_minutes` | Extra pooled minutes on weekends. |
-| `[[window]]` | A named play window with `start`, `end`, and `base_minutes`. |
-
-Age bands: under 13 is `child`, 13 to 15 is `teen` (with a larger extension cap), 16 and over turns the gate off.
-
-The child's account holds a copy of this config with the PIN salt and hash stripped, so the lock UI can read age and quiz settings without exposing the secret.
-
-## Admin commands
+## Parent commands
 
 ```bash
-sudo gamegate-admin status                 # mode, remaining time, age, per-subject skill
-sudo gamegate-admin grant 30               # add 30 minutes now
-sudo gamegate-admin revoke 15              # remove 15 minutes
-sudo gamegate-admin lock                   # force the quiz screen, keep remaining time
-sudo gamegate-admin pause                  # freeze the countdown, child keeps playing
-sudo gamegate-admin resume                 # restart the countdown
-sudo gamegate-admin reset                  # wipe the budget; a fresh window opens on next quiz
-sudo gamegate-admin skill-reset [maths|english|both]
-sudo gamegate-admin set-pin                # prompts twice; never passed on the command line
+sudo gamegate-admin status      # time left today, and what is being played
+sudo gamegate-admin grant 30    # add 30 minutes, today only; also opens a closed computer
+sudo gamegate-admin revoke 15   # remove 15 minutes, today only
+sudo gamegate-admin reset       # give today's full allowance back
+sudo gamegate-admin ban 3h      # suspend for 3 hours; use 2d for 2 days
+sudo gamegate-admin unban       # end a suspension now
+sudo gamegate-admin set-pin     # set the PIN for the status page
 ```
+
+### Computer hours
+
+The child is warned 15, 5 and 1 minutes before the computer closes. At closing time they get 1 more minute to save, then are logged out. Everything is blocked, including homework, and the login screen only says that the login failed.
+
+To open the computer outside its hours, use `grant` or the status page: 30 minutes opens it for 30 minutes and adds 30 minutes of game time. During computer hours, `grant` only adds game time and does not move the closing time.
+
+Computer hours and the daily allowance are separate, so unused game time does not keep the computer open.
+
+### Suspensions
+
+`ban` blocks new logins straight away. If the child is logged in, they get a 1 minute warning to save, then are logged out. The login screen only says that the login failed, but the status page shows how long is left.
+
+Trying to log in during a suspension does not make it longer, and any wrong passwords are forgotten when it ends.
+
+The suspension survives a restart and ends by itself. If it ends outside computer hours, the child can log in when the computer next opens. A new `ban` replaces the current one, counted from now. It works by setting the account's expiry date, as do computer hours, so if GameGate is ever removed while the child is blocked, restore logins with `sudo chage -E -1 <account>`.
+
+## Status page
+
+Open `http://<PC address>:8765` on any phone or computer on the home network. The installer prints the exact address. The page shows the time left, the time used and what is being played, or how long a suspension has left, and refreshes itself every 15 seconds.
+
+With the parent PIN, the page can also:
+
+- add or remove 15, 30 or 60 minutes, today only
+- open the computer for 15, 30 or 60 minutes outside its hours
+- start a suspension of 30, 60 or 120 minutes, or make the current one longer
+
+Every change needs the PIN. Ending a suspension early needs `gamegate-admin`.
+
+### The PIN
+
+Set or change it with `sudo gamegate-admin set-pin`. An upgrade from the old quiz version keeps its PIN. Without a PIN, the page is view-only.
+
+After 5 wrong tries the page refuses all changes for 1 minute, and each further wrong try doubles that, up to an hour. The page shows how many wrong tries there have been. `gamegate-admin` still works during a wait, and setting a PIN ends it.
+
+Enter the PIN on a parent's own phone or computer, never on the child's PC.
+
+Anyone on the home network can view the page without the PIN. `sudo journalctl -u gamegate-web` shows which device made or tried each change. The page is not reachable from outside the home, or while the PC is off.
+
+### Known risk: the page is not encrypted
+
+The status page uses plain HTTP, so the PIN is sent unencrypted. Someone on the home network with the tools and skill to capture its traffic could read the PIN and then add time or suspend the child's account. This is an accepted risk, chosen to avoid the certificate warnings that HTTPS would cause on a home network.
+
+To limit it:
+
+- Use a PIN that is not used for anything else.
+- Do not forward port 8765 on the router or otherwise make the page reachable from the internet.
+- If the PIN may have been seen, change it with `sudo gamegate-admin set-pin`.
+
+Hashing the PIN in the browser would not help. The hash could be captured and sent again in place of the PIN, and a short PIN can be recovered from its hash by trying every combination.
+
+## Settings
+
+Edit `/etc/gamegate/config.toml`, then run `sudo systemctl restart gamegate`.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `kid_user` | set by the installer | The account the limit applies to |
+| `weekday_minutes` | `120` | Allowance for Monday to Friday |
+| `weekend_minutes` | `180` | Allowance for Saturday and Sunday |
+| `weekday_hours` | `["06:00-12:00", "17:00-20:30"]` | Computer hours for Monday to Friday |
+| `weekend_hours` | `["06:00-12:00", "17:00-20:30"]` | Computer hours for Saturday and Sunday |
+| `day_start_hour` | `4` | Hour at which the allowance refills |
+| `warn_minutes` | `[15, 5, 1]` | When to warn, in minutes before game time runs out or the computer closes |
+| `games` | Minecraft and Roblox | Games outside Steam, by program file name or Flatpak app ID |
+| `sites` | YouTube, TikTok, Instagram | Which of these three sites use time and are blocked at the limit |
+
+For hours, `"00:00-24:00"` allows the whole day and `[]` allows no use that day. A range cannot cross midnight.
+
+Steam games are detected automatically. To check that a game is recognised, start it and run `sudo gamegate-admin status`.
+
+## How it works
+
+A root service, `gamegate`, checks the child's running programs every 2 seconds. Used time is saved to disk, so restarting the PC does not reset it.
+
+Websites are not programs, so they are recognised differently: time counts while a browser is playing media and a window title shows one of the sites. At the limit, the service adds a browser policy that blocks them in Chromium, Chrome and Firefox, and removes it when time is available again.
+
+The status page is a separate service, `gamegate-web`. It has no special rights. It reads a status file the main service writes and passes changes to that service, which checks the PIN itself.
+
+Logs: `journalctl -u gamegate`
+
+## What it misses
+
+- Browser games, and games outside Steam that are not listed under `games`.
+- Looking at photos, reading messages or watching muted videos, for example on Instagram. Only media the browser reports as playing is counted.
+- A site playing in a background tab.
+- Other video sites, such as Twitch.
+
+The three sites are still blocked once time is up, however they were used. In browsers other than Chromium, Chrome and Firefox there is no policy, so the browser is closed each time one of them plays.
 
 ## Development
 
 ```bash
 python -m pytest -q
 ```
-
-The suite covers the pure logic: budgeting, scheduling, age and skill tiers, quiz generation and grading, the network ruleset, process selection, and the admin handlers. The GTK UI and the daemon's socket loop are integration surfaces and sit outside the unit tests. The process-freeze code degrades to a no-op off Linux, so the suite runs on a non-Linux development host with the Unix-signal assertions skipped.
 
 ## License
 
